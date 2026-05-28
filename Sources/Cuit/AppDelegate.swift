@@ -13,6 +13,8 @@ public final class AppStore: ObservableObject {
     @Published public var foregroundBundleID: String?
     @Published public var updateAvailable: UpdateResult?
     @Published public var launchAtLoginError: String?
+    @Published public var lastUpdateCheck: Date?
+    @Published public var isCheckingForUpdates: Bool = false
 
     public let storage: SettingsStorage
     public let controller: CuitController
@@ -115,6 +117,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObjec
     private var statusItem: NSStatusItem?
     private var tickTimer: Timer?
     private var refreshTimer: Timer?
+    private var updateTimer: Timer?
     private var updateChecker: UpdateChecker?
     private var popover: NSPopover?
     private var settingsWindow: NSWindow?
@@ -125,6 +128,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObjec
         startTimers()
         observeWorkspace()
         Task { await checkForUpdates() }
+        // Re-check every 6 hours while the app stays running.
+        updateTimer = Timer.scheduledTimer(withTimeInterval: 6 * 60 * 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.checkForUpdates() }
+        }
     }
 
     private func setupStatusItem() {
@@ -221,7 +228,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObjec
         }
     }
 
-    private func checkForUpdates() async {
+    public func checkForUpdates() async {
+        await MainActor.run { store.isCheckingForUpdates = true }
+        defer { Task { @MainActor in store.isCheckingForUpdates = false } }
+
         let current = SemVer(Bundle.main.shortVersion ?? "0.1.0") ?? SemVer(0, 1, 0)
         let checker = UpdateChecker(
             fetcher: GitHubReleaseFetcher(owner: "sliday", repo: "cuit"),
@@ -230,11 +240,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObjec
         self.updateChecker = checker
         do {
             let result = try await checker.check()
-            if result.isUpdateAvailable {
-                await MainActor.run { self.store.updateAvailable = result }
+            await MainActor.run {
+                self.store.lastUpdateCheck = Date()
+                self.store.updateAvailable = result.isUpdateAvailable ? result : nil
             }
         } catch {
-            // Network errors are non-fatal; silent.
+            await MainActor.run { self.store.lastUpdateCheck = Date() }
         }
     }
 }

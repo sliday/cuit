@@ -315,6 +315,8 @@ private struct CountdownRow: View {
 }
 
 private struct AboutPane: View {
+    @EnvironmentObject var store: AppStore
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
@@ -334,6 +336,7 @@ private struct AboutPane: View {
             Text("Take control of your Mac with intelligent app quitting. cuit automatically quits selected or idle apps to keep your Mac clean, fast, and distraction-free.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
+            updatesBlock
             HStack(spacing: 12) {
                 Link("GitHub", destination: URL(string: "https://github.com/sliday/cuit")!)
                 Link("Website", destination: URL(string: "https://cuit.app")!)
@@ -344,6 +347,49 @@ private struct AboutPane: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    @ViewBuilder
+    private var updatesBlock: some View {
+        GroupBox {
+            HStack(spacing: 12) {
+                Image(systemName: store.updateAvailable != nil ? "sparkles" : "checkmark.seal")
+                    .foregroundStyle(store.updateAvailable != nil
+                                     ? Color(red: 0.69, green: 0.42, blue: 1.0)
+                                     : Color.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    if let result = store.updateAvailable {
+                        Text("Update \(result.latest.tag) available").font(.callout).bold()
+                        Text("You are on v\(Bundle.main.shortVersion ?? "0.1.0").")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text("cuit is up to date.").font(.callout)
+                        Text(lastCheckedString).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                if store.isCheckingForUpdates {
+                    ProgressView().controlSize(.small)
+                } else if let result = store.updateAvailable {
+                    Button("Download…") { NSWorkspace.shared.open(result.latest.htmlURL) }
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    Button("Check Now") {
+                        if let delegate = NSApp.delegate as? AppDelegate {
+                            Task { await delegate.checkForUpdates() }
+                        }
+                    }
+                }
+            }
+            .padding(8)
+        }
+    }
+
+    private var lastCheckedString: String {
+        guard let when = store.lastUpdateCheck else { return "Never checked yet." }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .full
+        return "Last checked \(formatter.localizedString(for: when, relativeTo: Date()))."
     }
 }
 
