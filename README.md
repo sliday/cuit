@@ -33,7 +33,21 @@ Requires macOS 13+ and a Swift 5.9+ toolchain (Command Line Tools is enough).
 
 ### From release
 
-Download the latest signed build from [Releases](https://github.com/sliday/cuit/releases).
+Download the latest build from [Releases](https://github.com/sliday/cuit/releases/latest).
+
+```sh
+curl -L -o cuit.zip https://github.com/sliday/cuit/releases/latest/download/cuit.zip
+unzip cuit.zip
+xattr -dr com.apple.quarantine cuit.app   # strip Gatekeeper quarantine (ad-hoc signed)
+mv cuit.app /Applications/
+open /Applications/cuit.app
+```
+
+The build is ad-hoc signed (no Developer ID yet), so macOS shows a Gatekeeper warning on first launch. Either:
+- Right-click the app → **Open** → **Open** in the dialog, or
+- Run `xattr -dr com.apple.quarantine /Applications/cuit.app` once.
+
+Signed + notarized builds are planned for v0.2.
 
 ## How it works
 
