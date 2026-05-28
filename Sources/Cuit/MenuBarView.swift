@@ -6,6 +6,9 @@ struct MenuBarView: View {
     @EnvironmentObject var store: AppStore
     @EnvironmentObject var appDelegate: AppDelegate
 
+    private static let cuitBundleID = "app.cuit"
+    private static let maxRows = 10
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
@@ -16,14 +19,9 @@ struct MenuBarView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    if store.settings.idleEnabled {
-                        autoQuitSection
-                    }
-                    if !store.settings.countdownRules.filter({ $0.enabled }).isEmpty {
+                    topIdleSection
+                    if !activeCountdowns.isEmpty {
                         countdownSection
-                    }
-                    if !anyActive {
-                        emptyState
                     }
                 }
                 .padding(.horizontal, 14)
@@ -32,23 +30,21 @@ struct MenuBarView: View {
             Divider()
             footer
         }
-        .frame(width: 340)
+        .frame(width: 380)
         .background(.ultraThinMaterial)
     }
 
-    private var anyActive: Bool {
-        !idleApps.isEmpty || !activeCountdowns.isEmpty
-    }
-
-    private var idleApps: [(RunningApp, TimeInterval)] {
-        let threshold = TimeInterval(store.settings.idleMinutes * 60) * 0.5
-        return store.runningApps.compactMap { app in
-            guard !store.settings.whitelist.contains(app.bundleID) else { return nil }
+    private var rankedIdleApps: [(RunningApp, TimeInterval)] {
+        store.runningApps.compactMap { app -> (RunningApp, TimeInterval)? in
+            guard app.bundleID != Self.cuitBundleID else { return nil }
             guard app.bundleID != store.foregroundBundleID else { return nil }
+            guard !store.settings.whitelist.contains(app.bundleID) else { return nil }
             let idle = store.idleSeconds[app.bundleID] ?? 0
-            guard idle >= threshold else { return nil }
             return (app, idle)
-        }.sorted { $0.1 > $1.1 }
+        }
+        .sorted { $0.1 > $1.1 }
+        .prefix(Self.maxRows)
+        .map { $0 }
     }
 
     private var activeCountdowns: [CountdownRule] {
@@ -82,36 +78,73 @@ struct MenuBarView: View {
         .padding(.vertical, 10)
     }
 
-    private var autoQuitSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("Auto-Quit Idle Apps")
-            if idleApps.isEmpty {
-                Text("Nothing close to idle yet.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+    private var topIdleSection: some View {
+        let apps = rankedIdleApps
+        let threshold = TimeInterval(store.settings.idleMinutes * 60)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                sectionTitle("Top Idle Apps")
+                Spacer()
+                if !apps.isEmpty {
+                    Text("\(apps.count)")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(Color.secondary.opacity(0.18))
+                        .clipShape(Capsule())
+                }
+            }
+            if apps.isEmpty {
+                emptyState
             } else {
-                ForEach(idleApps, id: \.0.bundleID) { (app, idle) in
-                    HStack(spacing: 8) {
-                        AppIconView(bundleID: app.bundleID)
-                            .frame(width: 18, height: 18)
-                        Text(app.name)
-                            .font(.system(size: 12))
-                            .lineLimit(1)
-                        Spacer()
-                        Text(formatIdle(idle))
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                    }
+                ForEach(apps, id: \.0.bundleID) { (app, idle) in
+                    idleRow(app: app, idle: idle, threshold: threshold)
                 }
             }
         }
     }
 
+    private func idleRow(app: RunningApp, idle: TimeInterval, threshold: TimeInterval) -> some View {
+        let progress = threshold > 0 ? min(1.0, idle / threshold) : 0
+        return HStack(spacing: 10) {
+            AppIconView(bundleID: app.bundleID)
+                .frame(width: 20, height: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(app.name)
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                ProgressView(value: progress)
+                    .progressViewStyle(.linear)
+                    .tint(Color(red: 0.69, green: 0.42, blue: 1.0))
+                    .frame(height: 3)
+            }
+            Spacer(minLength: 4)
+            Text(formatIdle(idle))
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(width: 56, alignment: .trailing)
+            Button {
+                store.quit(bundleID: app.bundleID)
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Color.red.opacity(0.75))
+            }
+            .buttonStyle(.plain)
+            .help("Quit \(app.name)")
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(Color.secondary.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+
     private var countdownSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("Countdown Apps")
+            sectionTitle("Active Countdowns")
             ForEach(activeCountdowns) { rule in
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     AppIconView(bundleID: rule.bundleID)
                         .frame(width: 18, height: 18)
                     Text(rule.displayName)
@@ -120,10 +153,12 @@ struct MenuBarView: View {
                     Spacer()
                     if let remaining = store.remainingCountdown(rule) {
                         Text(formatIdle(remaining))
-                            .font(.system(size: 11, design: .monospaced))
+                            .font(.system(size: 10, design: .monospaced))
                             .foregroundStyle(Color(red: 0.69, green: 0.42, blue: 1.0))
                     }
                 }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
             }
         }
     }
@@ -193,9 +228,10 @@ struct MenuBarView: View {
 
     private func formatIdle(_ seconds: TimeInterval) -> String {
         let s = max(0, Int(seconds))
-        let m = s / 60
-        let r = s % 60
-        return String(format: "%dm %02ds", m, r)
+        if s >= 3600 {
+            return String(format: "%dh %02dm", s / 3600, (s % 3600) / 60)
+        }
+        return String(format: "%dm %02ds", s / 60, s % 60)
     }
 }
 

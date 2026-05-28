@@ -90,6 +90,14 @@ public final class AppStore: ObservableObject {
         refresh()
     }
 
+    public func quit(bundleID: String) {
+        _ = quitter.quit(bundleID: bundleID)
+        // Mark the app forgotten so the row disappears immediately instead of
+        // waiting for the next refresh tick to drop it.
+        detector.forget(bundleID: bundleID)
+        refresh()
+    }
+
     public func startCountdown(bundleID: String) {
         guard let idx = settings.countdownRules.firstIndex(where: { $0.bundleID == bundleID }) else { return }
         settings.countdownRules[idx].startedAt = Date()
