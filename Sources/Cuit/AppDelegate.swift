@@ -2,13 +2,17 @@ import AppKit
 import SwiftUI
 import CuitCore
 import Combine
+import ServiceManagement
 
 public final class AppStore: ObservableObject {
-    @Published public var settings: CuitSettings
+    @Published public var settings: CuitSettings {
+        didSet { syncLaunchAtLoginIfNeeded(old: oldValue.launchAtLogin, new: settings.launchAtLogin) }
+    }
     @Published public var runningApps: [RunningApp] = []
     @Published public var idleSeconds: [String: TimeInterval] = [:]
     @Published public var foregroundBundleID: String?
     @Published public var updateAvailable: UpdateResult?
+    @Published public var launchAtLoginError: String?
 
     public let storage: SettingsStorage
     public let controller: CuitController
@@ -33,11 +37,36 @@ public final class AppStore: ObservableObject {
             quitter: quitter,
             storage: storage
         )
+        // Reconcile the persisted preference with the actual SMAppService state
+        // on launch so the toggle reflects reality.
+        let registered = SMAppService.mainApp.status == .enabled
+        if settings.launchAtLogin != registered {
+            settings.launchAtLogin = registered
+        }
         refresh()
     }
 
     public func save() {
         storage.save(settings)
+    }
+
+    private func syncLaunchAtLoginIfNeeded(old: Bool, new: Bool) {
+        guard old != new else { return }
+        do {
+            let service = SMAppService.mainApp
+            if new {
+                if service.status != .enabled {
+                    try service.register()
+                }
+            } else {
+                if service.status == .enabled {
+                    try service.unregister()
+                }
+            }
+            launchAtLoginError = nil
+        } catch {
+            launchAtLoginError = error.localizedDescription
+        }
     }
 
     public func refresh() {
@@ -88,6 +117,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObjec
     private var refreshTimer: Timer?
     private var updateChecker: UpdateChecker?
     private var popover: NSPopover?
+    private var settingsWindow: NSWindow?
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -130,12 +160,33 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObjec
     }
 
     public func openSettingsWindow() {
+        popover?.performClose(nil)
         NSApp.activate(ignoringOtherApps: true)
-        if #available(macOS 14.0, *) {
-            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-        } else {
-            NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
+
+        if let window = settingsWindow {
+            window.makeKeyAndOrderFront(nil)
+            window.center()
+            return
         }
+
+        let content = SettingsView()
+            .environmentObject(store)
+            .frame(minWidth: 720, minHeight: 480)
+        let hosting = NSHostingController(rootView: content)
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 760, height: 520),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "cuit Settings"
+        window.contentViewController = hosting
+        window.isReleasedWhenClosed = false
+        window.titlebarAppearsTransparent = false
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        settingsWindow = window
     }
 
     private func startTimers() {

@@ -7,10 +7,9 @@ struct CuitApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
-        Settings {
-            SettingsView()
-                .environmentObject(delegate.store)
-                .frame(minWidth: 720, minHeight: 480)
-        }
+        // AppDelegate owns a manual NSWindow for Settings so the popover
+        // (hosted outside the SwiftUI scene graph) can still open it.
+        // An empty Settings scene keeps the Cmd+, shortcut wired natively.
+        Settings { EmptyView() }
     }
 }
