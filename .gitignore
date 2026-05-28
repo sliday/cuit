@@ -1,0 +1,16 @@
+.DS_Store
+.build/
+.swiftpm/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+Package.resolved
+build/
+dist/
+*.app/
+*.zip
+*.dmg
+node_modules/
+.env
+.env.local
+codedb.snapshot
